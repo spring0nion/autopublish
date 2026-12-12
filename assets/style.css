@@ -1,0 +1,545 @@
+/* autopublish: the default look
+
+   Plain: the system sans, black on white, one grey. No web fonts, no rules,
+   nothing fixed to the window. The page scrolls as one sheet.
+
+   Every size and gap comes from two numbers:
+     B = the body size            (:root --B, 15px)
+     L = the line unit, 1.6 B     (:root --L, 24px; all text sets on L)
+   and the golden ratio phi.
+
+   Wide screens (50rem and up): the page runs the full width of the window,
+   inside a margin of 2L. Two columns in the golden ratio, 1 : phi:
+     left   the site name, the entries list, the copyright line
+     right  the text (stopping at --measure), the archive, the imprint
+   The masthead links and the footer links sit at the right edge.
+
+   Below 50rem: one column. */
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+:root {
+    --paper: #fff;
+    --ink: #000;
+    --soft: #767676;      /* the second colour: dates, nav, counts, revised */
+    --rule: #d6d6d6;      /* only inside posts: hr, footnote pop-up border */
+    --popup: #fff;
+
+    /* one face: the system's own sans (SF on Apple, Segoe on Windows, Roboto
+       on Android). Nothing is downloaded. */
+    --sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+    --mono: ui-monospace, Menlo, monospace;
+
+    --phi: 1.618;
+    --B: 0.9375rem;                               /* body, 15px */
+    --L: 1.5rem;                                  /* line unit, 24px = 1.6 B */
+    --small: 0.8125rem;                           /* legal row: copyright, imprint, contact; 13px */
+
+    --margin: calc(var(--L) * 2);                 /* page margin, and the gap between the columns */
+    --measure: 36em;                              /* reading column, ~540px, about 75 characters */
+    --step: var(--L);                             /* indent of lists and quotes, gap in nav */
+    --para: calc(var(--L) * 2 / 3);               /* between paragraphs, 16px: less than the gap under the date */
+    --row: calc(var(--L) / 4);                    /* between rows in the archive, 6px, the same everywhere */
+}
+
+html {
+    background: var(--paper);
+}
+
+body {
+    font-family: var(--sans);
+    font-size: var(--B);
+    line-height: var(--L);
+    color: var(--ink);
+    background: var(--paper);
+    font-feature-settings: "kern" 1, "liga" 1;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    padding: 0 var(--margin);
+    /* on a short page the footer sits at the bottom of the window; on a long
+       one it comes after the text. It is never fixed. */
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+}
+
+.frame {
+    flex: 1 0 auto;
+}
+
+a {
+    color: inherit;
+    text-decoration: none;
+}
+
+::selection {
+    background: #d9d9d9;
+    color: var(--ink);
+}
+
+/* ---------- masthead: name far left, links far right ---------- */
+
+.masthead {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0 var(--step);
+    padding: var(--L) 0;
+}
+
+.site-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--step);
+}
+
+.site-nav a,
+.all-entries,
+.site-footer a {
+    color: var(--soft);
+}
+
+.site-nav a:hover,
+.all-entries:hover,
+.site-footer a:hover {
+    color: var(--ink);
+}
+
+/* ---------- the two columns ---------- */
+
+.frame {
+    padding-top: var(--L);
+}
+
+/* ---------- the entries list (left column) ----------
+   title in ink, date in grey right under it, a line between entries */
+
+.entries > * {
+    display: block;
+}
+
+.entries > * + * {
+    margin-top: var(--L);
+}
+
+.entry-title {
+    display: block;
+    color: var(--ink);
+}
+
+.entry-date {
+    display: block;
+    color: var(--soft);
+}
+
+.entries .entry:hover .entry-title {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.16em;
+}
+
+/* ---------- reading column ---------- */
+
+.reading {
+    outline: none;
+}
+
+.reading > * {
+    max-width: var(--measure);
+}
+
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+}
+
+/* post: bold title, the date in grey right under it, a line, then the text,
+   the footnotes, and "Revised …" last of all */
+.post-head {
+    margin-bottom: var(--L);
+}
+
+.post-head h1 {
+    font-size: inherit;
+    font-weight: 600;
+    line-height: inherit;
+    text-wrap: balance;
+}
+
+.post-head h1 a:hover {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.16em;
+}
+
+.post-meta {
+    color: var(--soft);
+}
+
+.post-history {
+    margin-top: var(--L);
+    font-style: italic;
+    color: var(--soft);
+}
+
+/* list pages (archive, month pages) and the imprint: a bold page title (the
+   year on the archive), then rows */
+
+.label {
+    font-size: inherit;
+    font-weight: 600;
+    color: var(--ink);
+    margin-bottom: calc(var(--L) / 2);
+}
+
+.group + .group {
+    margin-top: calc(var(--L) * 2);
+}
+
+.rows {
+    list-style: none;
+}
+
+/* one gap between every row: month to month, month to its first title,
+   title to title, last title to the next month */
+.rows > * + * {
+    margin-top: var(--row);
+}
+
+/* a row: the title, then its count in grey right after it */
+.row {
+    display: flex;
+    align-items: baseline;
+    gap: 0.4em;
+}
+
+.row-meta {
+    flex: none;
+    color: var(--soft);
+}
+
+.row:hover .row-title,
+.reading .imprint a:hover,
+.month-posts a:hover {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.16em;
+}
+
+/* archive: each month opens under itself (details/summary, no JS). Opening
+   one closes the open one (they share name="month"). Titles are not indented. */
+.month > summary {
+    list-style: none;
+    cursor: pointer;
+}
+
+/* month names in grey, so the titles under an open month stand out */
+.month > summary .row-title {
+    color: var(--soft);
+}
+
+.month > summary:hover .row-title,
+.month[open] > summary .row-title {
+    color: var(--ink);
+}
+
+.month > summary::-webkit-details-marker {
+    display: none;
+}
+
+.month-posts {
+    padding-top: var(--row);
+}
+
+.month-posts a {
+    display: block;
+}
+
+.month-posts a + a {
+    margin-top: var(--row);
+}
+
+/* the slide is an extra: browsers that can't animate it just open */
+:root {
+    interpolate-size: allow-keywords;
+}
+
+@supports selector(::details-content) {
+    .month::details-content {
+        block-size: 0;
+        overflow: hidden;
+        transition: block-size 0.25s ease, content-visibility 0.25s allow-discrete;
+    }
+
+    .month[open]::details-content {
+        block-size: auto;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .month::details-content {
+        transition: none;
+    }
+}
+
+.imprint p {
+    margin: 0 0 var(--L);
+}
+
+.imprint p:last-child {
+    margin-bottom: 0;
+}
+
+.loading {
+    color: var(--soft);
+}
+
+/* ---------- post text ---------- */
+
+.post-body {
+    overflow-wrap: break-word;
+}
+
+/* web paragraphs: a gap between them, no indent. The gap (--para) is less
+   than the line under the date, so the text holds together. */
+.post-body p {
+    margin: 0;
+}
+
+.post-body p + p {
+    margin-top: var(--para);
+}
+
+.post-body .post-divider {
+    text-align: center;
+    letter-spacing: calc(var(--B) / var(--phi));
+    color: var(--soft);
+    margin: var(--L) 0;
+}
+
+.post-body a {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.16em;
+    text-decoration-color: currentColor;
+}
+
+.post-body ul {
+    list-style: none;
+    margin: var(--L) 0;
+    padding-left: var(--step);
+}
+
+.post-body ul ul {
+    margin: calc(var(--L) / 2) 0 0;
+}
+
+.post-body ul li {
+    position: relative;
+}
+
+/* half a line between items, so long items don't run together */
+.post-body li + li {
+    margin-top: calc(var(--L) / 2);
+}
+
+.post-body ul li::before {
+    content: "–";
+    position: absolute;
+    left: calc(var(--step) * -1);
+    color: var(--soft);
+}
+
+.post-body blockquote {
+    margin: var(--L) 0 var(--L) var(--step);
+    font-style: italic;
+}
+
+.post-body blockquote p + p {
+    margin-top: var(--para);
+}
+
+.post-body img {
+    max-width: 100%;
+    height: auto;
+    display: block;
+    margin: var(--L) 0;
+}
+
+.post-body hr {
+    border: none;
+    border-top: 1px solid var(--rule);
+    margin: var(--L) 0 calc(var(--L) - 1px);   /* the rule's own 1px comes off the gap below it */
+}
+
+.post-body pre {
+    max-width: 100%;
+    overflow-x: auto;
+}
+
+.post-body code {
+    font-family: var(--mono);
+    font-size: 0.9em;
+}
+
+/* footnotes: same size as the text */
+.post-body .footnotes {
+    margin-top: calc(var(--L) * 1.5);
+}
+
+.post-body .footnotes ol {
+    padding-left: var(--step);
+}
+
+.post-body .footnotes li + li {
+    margin-top: var(--para);
+}
+
+.post-body .footnotes p + p {
+    margin-top: calc(var(--L) / 2);
+}
+
+.post-body .footnotes a {
+    text-decoration: none;
+}
+
+.post-body .fn-ref {
+    position: relative;
+    cursor: pointer;
+    outline: none;
+    font-size: calc(1em / var(--phi));
+    line-height: 0;
+    vertical-align: super;
+    color: var(--soft);
+}
+
+.post-body .fn-ref > .fn-popup {
+    display: none;
+    position: absolute;
+    top: calc(100% + var(--L) / 4);
+    left: 50%;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: 20em;
+    padding: calc(var(--L) / 3) calc(var(--L) / 2);
+    background: var(--popup);
+    color: var(--ink);
+    border: 1px solid var(--rule);
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
+    font-size: var(--B);
+    line-height: var(--L);
+    text-align: left;
+    vertical-align: baseline;
+    white-space: normal;
+    z-index: 10;
+}
+
+.post-body .fn-ref:hover > .fn-popup,
+.post-body .fn-ref:focus-within > .fn-popup,
+.post-body .fn-ref:focus > .fn-popup {
+    display: block;
+}
+
+.post-body .fn-ref .fn-popup a {
+    color: inherit;
+}
+
+/* ---------- footer: after the content, copyright left, links right ---------- */
+
+.site-footer {
+    font-size: var(--small);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0 var(--step);
+    margin-top: calc(var(--L) * 4);
+    padding: var(--L) 0;
+    color: var(--soft);
+}
+
+.site-footer nav {
+    display: flex;
+    gap: var(--step);
+}
+
+/* ---------- wide screens: two columns, 1 : phi ----------
+   The masthead and footer use the same columns, so the links start where the
+   text starts. */
+
+@media (min-width: 50rem) {
+    .masthead,
+    .site-footer {
+        display: grid;
+        grid-template-columns: 1fr 1.618fr;
+        column-gap: var(--margin);
+    }
+
+    .frame {
+        display: grid;
+        grid-template-columns: 1fr 1.618fr;
+        column-gap: var(--margin);
+        align-items: start;
+    }
+
+    .entries {
+        grid-column: 1;
+        max-width: 20em;   /* titles wrap at a readable width in a wide column */
+    }
+
+    .reading {
+        grid-column: 2;
+    }
+}
+
+/* ---------- narrow screens: one column ---------- */
+
+@media (max-width: 49.99rem) {
+    body {
+        padding: 0 var(--L);
+    }
+
+    /* on a phone the home page is the list; an entry is just the entry */
+    .page-index .reading,
+    .page-post .entries,
+    .page-month .entries,
+    .page-archive .entries,
+    .page-imprint .entries,
+    .page-about .entries {
+        display: none;
+    }
+
+    .site-footer {
+        margin-top: calc(var(--L) * 3);
+    }
+}
+
+/* ---------- dark ---------- */
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --paper: #111;
+        --ink: #f2f2f2;
+        --soft: #8f8f8f;
+        --rule: #333;
+        --popup: #1c1c1c;
+    }
+
+    ::selection {
+        background: #444;
+        color: var(--ink);
+    }
+
+    .post-body .fn-ref > .fn-popup {
+        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
+    }
+}

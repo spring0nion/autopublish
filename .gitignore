@@ -1,0 +1,10 @@
+venv/
+config.yaml
+config.yaml.bak.*
+state.json
+logs/
+backups/
+__pycache__/
+*.pyc
+.DS_Store
+.claude/

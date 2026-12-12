@@ -1,0 +1,107 @@
+# Copy this to config.yaml and fill it in. config.yaml stays on your computer
+# (it's in .gitignore): it holds passwords. Run `python -m autopublish check`
+# after every change; it tells you what's missing.
+
+# --- Where things are ------------------------------------------------------
+
+# The folder your drafts live in, as .txt files. Subfolders count too.
+# iA Writer on a Mac: ~/Library/Containers/pro.writer.mac/Data/Documents/
+drafts_path: ~/Documents/drafts/
+
+# The folder the finished site is built into. Start with an empty folder.
+site_path: ~/Sites/my-blog/
+
+# Your site's address, without a slash at the end.
+site_url: https://example.com
+
+# Folders inside drafts_path that are never looked at, e.g. drafts for
+# another blog. Matched by folder name, at any depth.
+exclude_dirs: []
+
+# --- How posts go out ------------------------------------------------------
+
+# tag:      a draft tagged #publish goes out within half an hour.
+# schedule: drafts tagged #publish wait for your publish days (below), and go
+#           out one (or per_day) at a time.
+# veto:     on publish days the pipeline picks a draft itself and emails it
+#           to you. Reply to stop it; say nothing and it goes out after
+#           veto.hours. Needs email (below).
+mode: tag
+
+# Publish days, for schedule and veto modes. days: mon tue wed thu fri sat sun,
+# or daily. hour: 0-23, your computer's time.
+schedule:
+  days: [wed]
+  hour: 12
+  per_day: 1
+
+veto:
+  hours: 4             # how long you have to reply
+  from: tagged         # tagged: only drafts tagged #publish. all: any draft (except #nopublish)
+  min_words: 300       # with from: all, shorter drafts are left alone
+  witness: ""          # optional: a friend's email. They hear when you hold a post back, nothing else.
+
+# A tagged draft waits until it hasn't been saved for this many minutes, so it
+# doesn't go out while you're still typing.
+settle_minutes: 10
+
+# true stops anything new from going out. Edits to published posts still sync.
+paused: false
+
+# --- Claude (optional) -----------------------------------------------------
+
+# true: before a post goes out, Claude fixes typos and punctuation (nothing
+# else; see autopublish/prompts.py) and, in veto mode, picks the draft.
+# false: posts go out exactly as you wrote them, and veto mode picks by a
+# simple score. Needs the Claude Code CLI (`claude`).
+claude: true
+
+# For scheduled runs: a long-lived token. Run `claude setup-token`, then
+# `bash set_claude_token.sh`, which stores it here. setup-token only PRINTS
+# the token; it doesn't install it.
+claude_oauth_token: ""
+
+# --- The site --------------------------------------------------------------
+
+site:
+  name: my blog
+  language: en
+  links:                         # in the masthead, after About and Archive
+    # - label: Newsletter
+    #   url: https://example.substack.com
+  footer: ""                     # e.g. "© 2026 Your Name"
+  contact_email: ""              # adds a Contact link to the footer
+  list_count: 10                 # how many recent posts the side list shows
+
+# Pages written like posts, in your drafts folder (just the filename; any
+# subfolder). They're never published as posts. A `# Heading` is the title.
+# A page that doesn't exist is simply left out, links included.
+about_file: about.txt
+imprint_file: ""                 # e.g. imprint.txt, if your country requires one
+withdrawn_file: withdrawn.txt    # what a taken-down post's URL shows instead
+
+# --- Uploading (optional) --------------------------------------------------
+
+# Without a host, pages are only built in site_path; upload them however you
+# like (or point a host that deploys from a folder at it).
+sftp:
+  host: ""
+  port: 22
+  username: ""
+  password: ""                   # or leave empty and use key_file
+  key_file: ""                   # e.g. ~/.ssh/id_ed25519
+  remote_root: /
+
+# --- Email (optional, except for veto mode) --------------------------------
+
+# A separate mailbox the pipeline sends from (and, in veto mode, reads your
+# replies in). With Gmail, the password is an app password: Google account >
+# Security > 2-Step Verification > App passwords.
+email:
+  from_address: ""               # e.g. my-blog-robot@gmail.com
+  password: ""
+  to: ""                         # you
+  smtp_host: smtp.gmail.com
+  smtp_port: 587
+  imap_host: imap.gmail.com
+  imap_port: 993
