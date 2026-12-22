@@ -2,6 +2,9 @@ venv/
 config.yaml
 config.yaml.bak.*
 state.json
+state.json.tmp
+known_hosts
+.lock
 logs/
 backups/
 __pycache__/

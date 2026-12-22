@@ -4,16 +4,24 @@ pages, and the about / imprint / withdrawn pages. Plain Python, no network.
 Everything site-specific (name, links, footer) comes from config.yaml's
 `site:` block through the Site object. The look is assets/style.css.
 """
+import html as html_lib
 import re
 import logging
 from collections import OrderedDict
 from datetime import datetime, timezone
 from email.utils import format_datetime
 from pathlib import Path
+from urllib.parse import urlparse
 
 from autopublish.converter import _escape, _format_date
 
 log = logging.getLogger(__name__)
+
+
+def _attr(text):
+    """Escaping for inside a double-quoted attribute."""
+    return _escape(text).replace('"', "&quot;")
+
 
 class Site:
     """What every page needs to know about the site, from config.yaml.
@@ -26,6 +34,9 @@ class Site:
         s = cfg["site"]
         self.name = s["name"]
         self.url = cfg["site_url"]
+        # "/blog" when the site isn't at the root of its domain (GitHub Pages
+        # project sites, for example), else "".
+        self.base = urlparse(self.url).path.rstrip("/")
         self.language = s["language"]
         self.links = s.get("links") or []
         self.footer = s.get("footer") or ""
@@ -38,21 +49,21 @@ class Site:
         links where the text column starts (wide screens)."""
         links = []
         if self.pages.get("about"):
-            links.append('<a href="/about.html">About</a>')
-        links.append('<a href="/archive/">Archive</a>')
+            links.append(f'<a href="{self.base}/about.html">About</a>')
+        links.append(f'<a href="{self.base}/archive/">Archive</a>')
         for link in self.links:
-            links.append(f'<a href="{_escape(str(link["url"]))}">{_escape(str(link["label"]))}</a>')
+            links.append(f'<a href="{_attr(str(link["url"]))}">{_escape(str(link["label"]))}</a>')
         nav = "\n".join(links)
-        return (f'<header class="masthead">\n<a href="/" class="mast-title">{_escape(self.name)}</a>\n'
+        return (f'<header class="masthead">\n<a href="{self.base}/" class="mast-title">{_escape(self.name)}</a>\n'
                 f'<nav class="site-nav">\n{nav}\n</nav>\n</header>')
 
     def footer_html(self):
         """The footer after the content (not fixed), then the page scripts."""
         links = []
         if self.pages.get("imprint"):
-            links.append('<a href="/imprint.html">Imprint</a>')
+            links.append(f'<a href="{self.base}/imprint.html">Imprint</a>')
         if self.contact_email:
-            links.append(f'<a href="mailto:{_escape(self.contact_email)}">Contact</a>')
+            links.append(f'<a href="mailto:{_attr(self.contact_email)}">Contact</a>')
         nav = "<nav>\n" + "\n".join(links) + "\n</nav>\n" if links else ""
         left = f"<span>{_escape(self.footer)}</span>\n" if self.footer else ""
         return (f'<footer class="site-footer">\n{left}{nav}</footer>\n'
@@ -75,7 +86,7 @@ _LIST_SCRIPT = """\
     }
   };
   if (!list.hasAttribute('data-fetch')) { settle(); return; }
-  fetch('/').then(function(r){ return r.text(); }).then(function(html){
+  fetch(list.getAttribute('data-fetch')).then(function(r){ return r.text(); }).then(function(html){
     var doc = new DOMParser().parseFromString(html, 'text/html');
     var src = doc.getElementById('entries');
     if (src) list.innerHTML = src.innerHTML;
@@ -128,15 +139,15 @@ _FOOTNOTE_SCRIPT = """\
 def _render_head(site: Site, title: str, canonical: str, og: str) -> str:
     """The shared doctype + <head> block."""
     return f"""<!doctype html>
-<html lang="{_escape(site.language)}">
+<html lang="{_attr(site.language)}">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title}</title>
 <link rel="canonical" href="{canonical}">
 {og}
-<link rel="stylesheet" href="/style.css">
-<link rel="alternate" type="application/rss+xml" title="{_escape(site.name)}" href="{site.url}/rss.xml">
+<link rel="stylesheet" href="{site.base}/style.css">
+<link rel="alternate" type="application/rss+xml" title="{_attr(site.name)}" href="{site.url}/rss.xml">
 </head>"""
 
 
@@ -144,7 +155,9 @@ def _render_head(site: Site, title: str, canonical: str, og: str) -> str:
 
 def post_description(html_body: str) -> str:
     """The first ~200 characters of a post as plain text, for og:description."""
-    text = re.sub(r"<[^>]+>", "", html_body)
+    text = re.sub(r'<sup class="fn-ref".*?</sup>|<div class="footnotes">.*', "", html_body, flags=re.S)
+    text = re.sub(r"</?(?:p|h2|ul|li|br|blockquote)\b[^>]*>", " ", text)
+    text = html_lib.unescape(re.sub(r"<[^>]+>", "", text))
     text = re.sub(r"\s+", " ", text).strip()
     if len(text) <= 200:
         return text
@@ -160,8 +173,8 @@ def render_post_page(site: Site, title, slug, date, body_html, revision_dates) -
     post_url = f"{site.url}/posts/{slug}.html"
     head = _render_head(
         site, f"{esc_title} — {_escape(site.name)}", post_url,
-        f'<meta property="og:title" content="{esc_title}">\n'
-        f'<meta property="og:description" content="{_escape(post_description(body_html))}">\n'
+        f'<meta property="og:title" content="{_attr(title)}">\n'
+        f'<meta property="og:description" content="{_attr(post_description(body_html))}">\n'
         f'<meta property="og:url" content="{post_url}">\n'
         f'<meta property="og:type" content="article">',
     )
@@ -209,7 +222,7 @@ def render_index(site: Site, posts: list, site_path) -> str:
                                   _history_html(newest.get("edit_history", [])), link_title=True)
     name = _escape(site.name)
     head = _render_head(site, name, f"{site.url}/",
-                        f'<meta property="og:title" content="{name}">\n'
+                        f'<meta property="og:title" content="{_attr(site.name)}">\n'
                         f'<meta property="og:url" content="{site.url}/">')
     return _render_frame(site, head, "page-index", posts, reading,
                          current_slug=posts[0]["slug"] if posts else None)
@@ -223,7 +236,7 @@ def render_month_archive(site: Site, year: str, month: str, all_posts: list) -> 
     month_title = _escape(datetime.strptime(f"{prefix}-01", "%Y-%m-%d").strftime("%B %Y"))
     page_url = f"{site.url}/archive/{prefix}.html"
     head = _render_head(site, f"{month_title} — {_escape(site.name)}", page_url,
-                        f'<meta property="og:title" content="{month_title} — {_escape(site.name)}">\n'
+                        f'<meta property="og:title" content="{month_title} — {_attr(site.name)}">\n'
                         f'<meta property="og:url" content="{page_url}">')
     rows = "\n".join(
         f'<a class="row" href="{site.url}/posts/{p["slug"]}.html">\n'
@@ -245,7 +258,7 @@ def render_archive_page(site: Site, all_posts: list) -> str:
     the others (no JavaScript)."""
     page_url = f"{site.url}/archive/"
     head = _render_head(site, f"Archive — {_escape(site.name)}", page_url,
-                        f'<meta property="og:title" content="Archive — {_escape(site.name)}">\n'
+                        f'<meta property="og:title" content="Archive — {_attr(site.name)}">\n'
                         f'<meta property="og:url" content="{page_url}">')
     by_year = OrderedDict()
     for post in sorted(all_posts, key=lambda p: p["slug"][:10], reverse=True):
@@ -279,7 +292,7 @@ def render_page(site: Site, key: str, title: str, body_html: str, all_posts: lis
     page_url = f"{site.url}/{key}.html"
     esc_title = _escape(title)
     head = _render_head(site, f"{esc_title} — {_escape(site.name)}", page_url,
-                        f'<meta property="og:title" content="{esc_title} — {_escape(site.name)}">\n'
+                        f'<meta property="og:title" content="{_attr(title)} — {_attr(site.name)}">\n'
                         f'<meta property="og:url" content="{page_url}">')
     reading = f"""<div class="group {key}">
 <h1 class="label">{esc_title}</h1>
@@ -302,7 +315,7 @@ def render_withdrawn(site: Site, title: str, slug: str, date: str, body_html: st
     page_url = f"{site.url}/posts/{slug}.html"
     head = _render_head(site, f"{esc_title} — {_escape(site.name)}", page_url,
                         f'<meta name="robots" content="noindex">\n'
-                        f'<meta property="og:title" content="{esc_title}">\n'
+                        f'<meta property="og:title" content="{_attr(title)}">\n'
                         f'<meta property="og:url" content="{page_url}">')
     reading = f"""<article class="post withdrawn">
 <header class="post-head">
@@ -323,7 +336,7 @@ def _render_frame(site, head, body_class, all_posts, reading, current_slug=None,
         entries = f'<a class="all-entries" href="{site.url}/archive/">All entries</a>'
     else:
         entries = _render_index_entries(site, all_posts, current_slug)
-    fetch_attr = " data-fetch" if fetch_entries else ""
+    fetch_attr = f' data-fetch="{site.base}/"' if fetch_entries else ""
     return f"""{head}
 <body class="{body_class}">
 {site.masthead()}
