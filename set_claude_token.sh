@@ -10,7 +10,7 @@ set -e
 cd "$(dirname "$0")"
 
 if [ ! -f config.yaml ]; then
-    echo "No config.yaml yet. Copy config.example.yaml to config.yaml first." >&2
+    echo "No config.yaml yet. Run: python -m autopublish init" >&2
     exit 1
 fi
 

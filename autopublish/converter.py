@@ -2,14 +2,13 @@ import re
 from datetime import datetime
 
 
-def text_to_html(title, text):
+def text_to_html(text):
     """Convert Markdown text to the inner body HTML for a post.
 
     Returns the paragraph/list/footnote HTML only — no doctype, no <head>,
     no <h1>, no revision dates. The caller (builder.py) wraps this in the
-    full page template.
+    full page template. The text comes without its title (editor.split_title).
     """
-    text = _strip_title_heading(text, title)
     text, footnote_texts = _extract_footnotes(text)
     blocks = _split_blocks(text)
     _FN_RE = re.compile(r"\x00fn(\d+)\x00")
@@ -39,6 +38,8 @@ def text_to_html(title, text):
     for block in blocks:
         if block == "---":
             body_parts.append('<p class="post-divider">· · ·</p>')
+        elif m := _HEADING_RE.fullmatch(block):
+            body_parts.append(f"<h2>{_apply_inline(m.group(1))}</h2>")
         elif block.startswith(_LIST_MARKER):
             body_parts.append(_list_block_to_html(block[len(_LIST_MARKER):], _apply_inline))
         elif block.startswith(_BLOCKQUOTE_MARKER):
@@ -63,6 +64,7 @@ def text_to_html(title, text):
     return body_html
 
 
+_HEADING_RE = re.compile(r"##+ +([^\n]+)")   # on a line of its own; every level looks the same
 _LIST_MARKER = "\x01LIST\x01"
 _LIST_LINE_RE = re.compile(r"^ *(\t*)- (.+)$")
 _BLOCKQUOTE_MARKER = "\x01BLOCKQUOTE\x01"
@@ -77,6 +79,7 @@ def _split_blocks(text):
     string (with internal soft-wraps collapsed to spaces).
     """
     text = text.replace("\r\n", "\n").replace("\r", "\n")
+    text = re.sub(r"(?m)^(##+ +.+)$", r"\n\1\n", text)   # a heading needs no blank lines around it
     raw_paras = re.split(r"\n\s*\n", text.strip())
     blocks = []
     for p in raw_paras:
@@ -85,6 +88,8 @@ def _split_blocks(text):
             continue
         if re.fullmatch(r"-{3,}", p):
             blocks.append("---")
+        elif _HEADING_RE.fullmatch(p):
+            blocks.append(p)
         elif _LIST_LINE_RE.match(p.split("\n")[0]):
             blocks.append(_LIST_MARKER + p)
         elif _BLOCKQUOTE_LINE_RE.match(p.split("\n")[0]):
@@ -97,12 +102,15 @@ def _split_blocks(text):
 
 
 def _list_block_to_html(text, inline_fn):
-    """Convert a tab-indented markdown list block to nested <ul><li> HTML."""
-    parsed = [
-        (len(m.group(1)), inline_fn(m.group(2).strip()))
-        for line in text.split("\n")
-        if line.strip() and (m := _LIST_LINE_RE.match(line))
-    ]
+    """Convert a tab-indented markdown list block to nested <ul><li> HTML.
+    A line that doesn't start an item continues the one above it."""
+    items = []
+    for line in text.split("\n"):
+        if m := _LIST_LINE_RE.match(line):
+            items.append([len(m.group(1)), m.group(2).strip()])
+        elif line.strip() and items:
+            items[-1][1] += " " + line.strip()
+    parsed = [(indent, inline_fn(content)) for indent, content in items]
     if not parsed:
         return ""
 
@@ -204,22 +212,14 @@ def _inline_markdown(text):
     text = re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)", _link_sub, text)
 
     # Bold before italic so **x** isn't parsed as *(*x*)*
-    text = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", text)
-    text = re.sub(r"__(.+?)__", r"<strong>\1</strong>", text)
-    text = re.sub(r"\*(.+?)\*", r"<em>\1</em>", text)
-    text = re.sub(r"_(.+?)_", r"<em>\1</em>", text)
+    # Markers have to hug the words (2 * 3 * 4 is left alone), and underscores
+    # don't count inside a word (my_file_name, bare URLs).
+    text = re.sub(r"\*\*(?=\S)(.+?)(?<=\S)\*\*", r"<strong>\1</strong>", text)
+    text = re.sub(r"(?<!\w)__(?=\S)(.+?)(?<=\S)__(?!\w)", r"<strong>\1</strong>", text)
+    text = re.sub(r"\*(?=\S)(.+?)(?<=\S)\*", r"<em>\1</em>", text)
+    text = re.sub(r"(?<!\w)_(?=\S)(.+?)(?<=\S)_(?!\w)", r"<em>\1</em>", text)
 
     text = re.sub(r"\x02lnk(\d+)\x02", lambda m: links[int(m.group(1))], text)
-    return text
-
-
-def _strip_title_heading(text, title):
-    """Remove a leading # heading line if the draft starts with one."""
-    lines = text.lstrip().split("\n", 1)
-    first = lines[0].strip()
-    if first.startswith("#"):
-        # Remove the heading — we generate our own <h1>
-        return lines[1] if len(lines) > 1 else ""
     return text
 
 
@@ -236,6 +236,6 @@ def _format_date(date_str):
     """Format a YYYY-MM-DD string as 'Month D, YYYY' (e.g. 'April 16, 2026')."""
     try:
         dt = datetime.strptime(date_str, "%Y-%m-%d")
-        return dt.strftime("%B %-d, %Y")
+        return f"{dt:%B} {dt.day}, {dt.year}"
     except ValueError:
         return date_str

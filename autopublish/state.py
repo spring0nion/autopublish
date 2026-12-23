@@ -5,6 +5,7 @@ state.json is the record of what is on your site. Don't delete entries from
 listed there, so a deleted entry means the draft goes out again.
 """
 import json
+import os
 import unicodedata
 from datetime import datetime
 from pathlib import Path
@@ -28,7 +29,7 @@ def load(path=None):
     path = Path(path or STATE_PATH)
     state = _default()
     if path.exists():
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             state.update(json.load(f))
     state["_path"] = str(path)
     return state
@@ -37,8 +38,12 @@ def load(path=None):
 def save(state):
     path = state.get("_path") or str(STATE_PATH)
     data = {k: v for k, v in state.items() if k != "_path"}
-    with open(path, "w") as f:
+    # Written beside it and swapped in, so a crash or a full disk halfway
+    # never leaves a broken state.json (which would forget what's published).
+    tmp = f"{path}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
+    os.replace(tmp, path)
 
 
 def normalize_filename(name):
@@ -65,6 +70,16 @@ def live_posts(state):
 
 def withdrawn_posts(state):
     return [p for p in state.get("published", []) if is_withdrawn(p)]
+
+
+def free_slug(state, slug):
+    """slug, or slug-2, slug-3… if another post has it: two posts with the
+    same title and date must not share a page. Withdrawn posts count too."""
+    taken = {p["slug"] for p in state["published"]}
+    candidate, n = slug, 2
+    while candidate in taken:
+        candidate, n = f"{slug}-{n}", n + 1
+    return candidate
 
 
 def record_publish(state, source, slug, title, source_mtime=None):

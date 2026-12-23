@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 
-from autopublish import config, editor, notifier, picker, publisher, scanner, state, tags
+from autopublish import config, editor, fsutil, notifier, picker, publisher, scanner, state, tags
 
 log = logging.getLogger(__name__)
 
@@ -62,13 +62,16 @@ def process_queue(cfg, current_state, now=None):
     q = current_state.get("queue")
     if not q:
         return
+    if state.is_published(current_state, q["source"]):
+        state.clear_queue(current_state)   # e.g. published by hand in the meantime
+        return
 
     src = publisher.find_source(Path(cfg["drafts_path"]), q["source"], cfg["exclude_dirs"])
     if src is None:
         log.info("%s is gone or tagged #nopublish, so it won't go out", q["source"])
         state.clear_queue(current_state)
         return
-    text = src.read_text(encoding="utf-8")
+    text = fsutil.read_draft(src)
     if cfg["veto"]["from"] == "tagged" and not tags.has_publish_tag(text):
         log.info("#publish was removed from %s, so it won't go out", q["source"])
         state.clear_queue(current_state)
@@ -97,26 +100,22 @@ def process_queue(cfg, current_state, now=None):
     if mtime > q["source_mtime"]:
         log.info("You edited %s during the veto window; publishing the file as it is now", q["source"])
         candidate = {"filename": q["source"], "text": text, "modified": mtime,
-                     "date_override": _date_override(text) or q["slug"][:10]}
+                     "date_override": tags.date_tag(text) or q["slug"][:10]}
         edited = editor.prepare(candidate)
     else:
         edited = {"title": q["title"], "date_slug": q["slug"], "edited_text": q["edited_text"],
                   "changes": q.get("changes", []), "editorial_note": q.get("editorial_note", "")}
-    state.clear_queue(current_state)
+    # Only once it's out: if the upload fails, the queue stays and the next
+    # run tries again.
     publisher.deliver(cfg, current_state, q["source"], mtime, edited)
-
-
-def _date_override(text):
-    import re
-    m = re.search(r"#date[:\s]+(\d{4}-\d{2}-\d{2})", text, re.IGNORECASE)
-    return m.group(1) if m else None
+    state.clear_queue(current_state)
 
 
 def inbox_login_error(cfg):
     """None if the pipeline's inbox can be opened, else the error as text."""
     e = cfg["email"]
     try:
-        mail = imaplib.IMAP4_SSL(e["imap_host"], int(e["imap_port"]))
+        mail = imaplib.IMAP4_SSL(e["imap_host"], int(e["imap_port"]), timeout=notifier.TIMEOUT_SECONDS)
         mail.login(e["from_address"], e["password"])
         mail.logout()
         return None
@@ -132,7 +131,7 @@ def reply_received(cfg, queued):
     e = cfg["email"]
     queued_at = datetime.fromisoformat(queued["queued_at"])
     try:
-        mail = imaplib.IMAP4_SSL(e["imap_host"], int(e["imap_port"]))
+        mail = imaplib.IMAP4_SSL(e["imap_host"], int(e["imap_port"]), timeout=notifier.TIMEOUT_SECONDS)
         mail.login(e["from_address"], e["password"])
         mail.select("INBOX")
         since = (queued_at - timedelta(days=1)).strftime("%d-%b-%Y")

@@ -319,6 +319,18 @@ a {
     margin-top: var(--para);
 }
 
+/* subheadings (## in a draft): the text's size, in bold */
+.post-body h2 {
+    font-size: inherit;
+    font-weight: 600;
+    line-height: inherit;
+    margin: var(--L) 0 calc(var(--L) / 4);
+}
+
+.post-body h2:first-child {
+    margin-top: 0;
+}
+
 .post-body .post-divider {
     text-align: center;
     letter-spacing: calc(var(--B) / var(--phi));
