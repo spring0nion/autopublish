@@ -23,3 +23,9 @@ def safe_rglob(path, pattern, retries=5, delay=0.2):
             log.warning("Interrupted scanning %s (attempt %d/%d): %s", path, attempt, retries, e)
             time.sleep(delay)
     raise last_error
+
+
+def read_draft(path):
+    """A draft's text. utf-8-sig, because some editors put an invisible byte
+    order mark in front, which would hide a `# Title` on the first line."""
+    return path.read_text(encoding="utf-8-sig")

@@ -3,6 +3,7 @@
 No network: Claude is off, there's no SFTP host and no email, except where a
 test fakes them. Run with:  python -m unittest discover tests
 """
+import logging
 import os
 import tempfile
 import time
@@ -12,6 +13,8 @@ from pathlib import Path
 from unittest import mock
 
 from autopublish import cli, config, publisher, schedule, scanner, state, tags, veto
+
+logging.disable(logging.CRITICAL)   # failures are staged here; their tracebacks would only confuse
 
 
 def make_cfg(root, **overrides):
@@ -186,14 +189,6 @@ class UploadTest(Base):
             publisher.upload(cfg, ["index.html", "posts/a.html"])
         sftp.mkdir.assert_called_once_with("/www/posts")
         self.assertEqual([c[0][1] for c in sftp.put.call_args_list], ["/www/index.html", "/www/posts/a.html"])
-
-    def test_sftp_connect_uses_paramiko(self):
-        cfg = make_cfg(self.root, sftp={"host": "h", "username": "u", "password": "p"})
-        with mock.patch("paramiko.Transport") as transport, mock.patch("paramiko.SFTPClient") as client:
-            publisher._sftp_connect(cfg)
-        transport.assert_called_once_with(("h", 22))
-        transport.return_value.connect.assert_called_once_with(username="u", password="p", pkey=None)
-        client.from_transport.assert_called_once()
 
 
 class VetoModeTest(Base):

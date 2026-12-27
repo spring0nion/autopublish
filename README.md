@@ -6,6 +6,8 @@ You write in plain `.txt` files. autopublish turns them into a simple website an
 
 It was made for one blog, [fromtheabysmal.net](https://fromtheabysmal.net), by someone who found publishing harder than writing. It's here in case it helps you too. Clone it and change whatever you like. There's no support and no roadmap, but issues and forks are welcome.
 
+![The default look: a list of posts on the left, the newest one on the right](docs/screenshot.png)
+
 ---
 
 ## Three ways it can work
@@ -28,48 +30,63 @@ In every mode:
 
 ### Optional: a light copy-edit by Claude
 
-If you use [Claude Code](https://claude.com/claude-code), autopublish can ask Claude to fix typos and broken punctuation before a post goes out. That's all it does: no rewriting, no smoothing, no "improvements". Your email lists every fix it made. The prompt is in `autopublish/prompts.py`; read it, and change it if it doesn't fit how you write. In veto mode, Claude also picks the draft.
+If you use [Claude Code](https://claude.com/claude-code), autopublish can ask Claude to fix typos and broken punctuation before a post goes out. That's all it does: no rewriting, no smoothing, no "improvements". If the text comes back noticeably longer or shorter, it's thrown away and your own version goes out. Your email lists every fix it made. The prompt is in `autopublish/prompts.py`; read it, and change it if it doesn't fit how you write. In veto mode, Claude also picks the draft.
 
-Set `claude: false` and posts go out exactly as you wrote them. Veto mode then picks by a simple score instead: drafts tagged `#priority` first, then longer drafts you worked on recently that look like they have an ending.
+This is off unless you turn it on, because it sends drafts to Anthropic. With `claude: false`, posts go out exactly as you wrote them, and veto mode picks by a simple score: drafts tagged `#priority` first, then longer drafts you worked on recently that look like they have an ending.
 
 ---
 
 ## What you need
 
-- **A Mac.** The scheduling uses macOS's launchd. The Python itself is plain, so a cron job on Linux should work, but that's untested.
+- **A Mac.** The scheduling uses macOS's launchd. On Linux, `bash install_job.sh` prints a cron line that does the same; nobody has used it that way for long yet. Windows isn't supported.
 - **Python 3.9 or newer.** `python3 --version` tells you.
-- **Somewhere to write `.txt` files.** Any editor that saves plain text to a folder works. [iA Writer](https://ia.net/writer) is what this was built with.
-- **Web hosting you can upload to with SFTP** (most shared hosting can). This is optional: without it, the site is only built in a folder on your computer, and you can put it online however you like.
+- **Somewhere to write `.txt` files.** Any editor that saves plain text to a folder works. [iA Writer](https://ia.net/writer) is what this was built with. (TextEdit saves `.rtf` until you choose Format > Make Plain Text.)
+- **Somewhere to put a website.** Either hosting with SFTP (most shared hosting has it), or one that publishes from a git repository, like GitHub Pages, which is free. You can leave this for later: without it, the site is only built in a folder on your computer.
 - **Optional:** an email account for notifications (required for veto mode), and Claude Code for the copy-edit.
 
 ---
 
 ## Setting it up
 
-This takes maybe half an hour, mostly filling in `config.yaml`. Every step can be undone.
+First, get it and look at an example site. This needs no settings and puts nothing online:
 
 ```bash
 git clone https://github.com/spring0nion/autopublish.git
 cd autopublish
 bash setup.sh
-cp config.example.yaml config.yaml
+source venv/bin/activate
+python -m autopublish preview --example
 ```
 
-1. **Fill in `config.yaml`.** Every setting is explained in the file. The only required ones are `drafts_path`, `site_path` and `site_url`. Leave `sftp`, `email` and `claude` for later if you like.
-2. **Check it.** This changes nothing; it lists what works and what doesn't yet:
-   ```bash
-   source venv/bin/activate
-   python -m autopublish check
-   ```
-3. **Give the site its look.** Link the stylesheet into your site folder (`check` prints the exact command), and upload `style.css` to your host once.
-4. **See what would happen.** `python -m autopublish scan` lists the drafts that would go out next, and in what order. It publishes nothing.
-5. **Start the job.** `bash install_job.sh` runs autopublish every 30 minutes while you're logged in. To stop it, run `bash install_job.sh --remove`.
+Then make it yours. Every step can be undone.
 
-If you use Claude: run `claude setup-token`, then `bash set_claude_token.sh`. The script stores the token and tests it. The token lasts a year.
+1. **Answer six questions.** `python -m autopublish init` asks where your drafts are and what the blog is called, and writes `config.yaml`. Every other setting is in that file too, with an explanation.
+2. **Look at it.** `python -m autopublish preview` opens your site in the browser, with the drafts you've tagged `#publish` in it. Only you can see it. To see how an untagged draft would look, name it: `python -m autopublish preview "some draft.txt"`.
+3. **Connect your host.** See below.
+4. **Check it.** `python -m autopublish check` changes nothing; it lists what works and what doesn't yet. With email set up, `check --send-test-email` sends you one.
+5. **See what would happen.** `python -m autopublish scan` lists the drafts that would go out next, and in what order. It publishes nothing.
+6. **Start the job.** `bash install_job.sh` runs autopublish every 30 minutes while you're logged in. To stop it, run `bash install_job.sh --remove`.
+
+If you use Claude: set `claude: true`, run `claude setup-token`, then `bash set_claude_token.sh`. The script stores the token and tests it. The token lasts a year.
+
+### Connecting your host
+
+**With SFTP:** fill in the `sftp:` block in `config.yaml` with the details your host gives you. `remote_root` is the folder on the server that holds the website.
+
+**With GitHub Pages** (Netlify and Cloudflare Pages work much the same way):
+
+1. Create an empty repository on GitHub, for example `my-blog`. It has to be public on a free account.
+2. Clone it to the folder you gave as `site_path`: `git clone git@github.com:you/my-blog.git ~/Sites/my-blog`. (The folder has to be empty or not exist yet.)
+3. In `config.yaml`, set `site_url: https://you.github.io/my-blog` and `deploy_command` to the line given in the file's comments.
+4. After the first post is out, choose the branch under the repository's Settings > Pages. From then on it updates by itself.
+
+`git push` has to work without asking for a password, because the job can't answer.
+
+One thing to know first: git keeps history. If you take a post down, it's gone from the site, but anyone who looks can still find it in a public repository's older versions. If that matters to you, use SFTP or a host that works with private repositories.
 
 ### macOS privacy
 
-Some apps' folders (iA Writer's included) are protected by macOS. A terminal without access doesn't get an error: it sees an empty folder, so "0 drafts" may just mean "not allowed to look". `check` tells you which it is. The installed job usually has access. For your terminal, go to System Settings > Privacy & Security > Full Disk Access.
+Some apps' folders (iA Writer's included) are protected by macOS. A terminal without access doesn't get an error: it sees an empty folder, so "0 drafts" may just mean "not allowed to look". `check` points it out. The installed job usually has access. For your terminal, go to System Settings > Privacy & Security > Full Disk Access.
 
 ---
 
@@ -82,11 +99,11 @@ A draft is any `.txt` file in your drafts folder, including subfolders. The firs
 | `#publish` | Ready (in `tag` and `schedule` mode, and `veto` with `from: tagged`). |
 | `#nopublish` | Never publish this. Wins over everything. |
 | `#priority` | Goes first. |
-| `#date 2026-03-04` | Uses this date for the post instead of the file's. |
+| `#date 2026-03-04` | Shows this date for the post instead of the file's. |
 
-Tags can go anywhere in the file, and they're removed from the published page.
+Tags can go anywhere in the file, and they're removed from the published page. A draft with nothing in it but a title and tags waits until there's more.
 
-Formatting is a small piece of Markdown: `**bold**`, `*italic*`, `[a link](https://…)`, `- lists` (indent with tabs), `> quotes`, `---` for a divider, and footnotes written inline like `[^the footnote text]`.
+Formatting is a small piece of Markdown: `**bold**`, `*italic*`, `[a link](https://…)`, `## subheadings`, `- lists` (after an empty line; indent with tabs), `> quotes`, `---` for a divider, and footnotes written inline like `[^the footnote text]`. Images and numbered lists aren't supported. `examples/drafts` shows most of it in use.
 
 Two more files are optional, both written like posts: `about.txt` becomes an About page, and `imprint.txt` an Imprint page, if your country requires one. If a file isn't there, neither is its page or link.
 
@@ -95,7 +112,7 @@ Two more files are optional, both written like posts: `about.txt` becomes an Abo
 ## Making it look like yours
 
 - **Name, links, footer:** the `site:` block in `config.yaml`.
-- **Everything visual:** `assets/style.css`. By default every piece of text is the same size in the system font, black on white, with the list of posts on the left and the text on the right. Upload `style.css` yourself after changing it; the pipeline doesn't.
+- **Everything visual:** `style.css` in your site folder. It starts as a copy of `assets/style.css`, and when you change it, the next run uploads it. By default every piece of text is the same size in the system font, black on white, with the list of posts on the left and the text on the right.
 - **The HTML itself:** `autopublish/builder.py`.
 
 After changing `config.yaml`'s site settings or `builder.py`, run `python -m autopublish rebuild` to redo every page.
@@ -110,7 +127,8 @@ Some things that have actually happened:
 
 - **The Claude login expired.** Posts still go out, just without the copy-edit, and you get an email about it. To fix it, run `claude setup-token`, then `bash set_claude_token.sh`.
 - **An iCloud-synced folder** sometimes interrupts the scan. It retries automatically.
-- **The computer was asleep** at publish time. The first run after it wakes catches up, but only once: if it was off for a week, you won't get a week's posts at once.
+- **"…identifies itself differently than before."** autopublish remembers your SFTP server the first time it connects, and sends nothing (your password included) if a different one answers. If your host moved to a new server, delete the `known_hosts` file in this folder.
+- **The computer was asleep** at publish time, or offline. The first run that works catches up, but only once: if it was off for a week, you won't get a week's posts at once.
 
 `state.json` is the record of what has been published. Don't delete entries from it: that's how the tool knows a draft is already out, so a deleted entry gets published again.
 
@@ -121,6 +139,8 @@ Some things that have actually happened:
 Run these from the `autopublish` folder after `source venv/bin/activate`.
 
 ```bash
+python -m autopublish init           # a few questions, then writes config.yaml
+python -m autopublish preview        # see the site on your computer (add a draft's name to include it, --example for the example site)
 python -m autopublish check          # is everything set up? (changes nothing)
 python -m autopublish scan           # what would happen next (changes nothing)
 python -m autopublish publish        # publish tagged drafts now, whatever the mode (--now skips the 10 minutes, --dry-run changes nothing)

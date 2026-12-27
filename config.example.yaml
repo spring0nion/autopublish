@@ -1,4 +1,5 @@
-# Copy this to config.yaml and fill it in. config.yaml stays on your computer
+# `python -m autopublish init` turns this into config.yaml (or copy it yourself)
+# and fills in the basics. config.yaml stays on your computer
 # (it's in .gitignore): it holds passwords. Run `python -m autopublish check`
 # after every change; it tells you what's missing.
 
@@ -11,7 +12,8 @@ drafts_path: ~/Documents/drafts/
 # The folder the finished site is built into. Start with an empty folder.
 site_path: ~/Sites/my-blog/
 
-# Your site's address, without a slash at the end.
+# Your site's address, without a slash at the end. A folder is fine too, e.g.
+# https://someone.github.io/my-blog
 site_url: https://example.com
 
 # Folders inside drafts_path that are never looked at, e.g. drafts for
@@ -53,8 +55,9 @@ paused: false
 # true: before a post goes out, Claude fixes typos and punctuation (nothing
 # else; see autopublish/prompts.py) and, in veto mode, picks the draft.
 # false: posts go out exactly as you wrote them, and veto mode picks by a
-# simple score. Needs the Claude Code CLI (`claude`).
-claude: true
+# simple score. true needs the Claude Code CLI (`claude`), and sends drafts to
+# Anthropic.
+claude: false
 
 # For scheduled runs: a long-lived token. Run `claude setup-token`, then
 # `bash set_claude_token.sh`, which stores it here. setup-token only PRINTS
@@ -80,10 +83,19 @@ about_file: about.txt
 imprint_file: ""                 # e.g. imprint.txt, if your country requires one
 withdrawn_file: withdrawn.txt    # what a taken-down post's URL shows instead
 
-# --- Uploading (optional) --------------------------------------------------
+# --- Going online ----------------------------------------------------------
 
-# Without a host, pages are only built in site_path; upload them however you
-# like (or point a host that deploys from a folder at it).
+# Two ways; use the one your host offers. With neither, pages are only built in
+# site_path, and you put them online however you like.
+
+# 1. A command, run inside site_path after every change. For GitHub Pages,
+#    Netlify, Cloudflare Pages and others that publish from a git repository
+#    (site_path has to be a clone of it):
+#    deploy_command: 'git add -A && (git diff --cached --quiet || git commit -qm "Update site") && git push -q'
+deploy_command: ""
+
+# 2. SFTP, which most shared hosting has. remote_root is the folder on the
+#    server that holds the website, often /public_html or /htdocs.
 sftp:
   host: ""
   port: 22
@@ -102,6 +114,6 @@ email:
   password: ""
   to: ""                         # you
   smtp_host: smtp.gmail.com
-  smtp_port: 587
+  smtp_port: 587                 # some providers use 465 instead; that works too
   imap_host: imap.gmail.com
   imap_port: 993

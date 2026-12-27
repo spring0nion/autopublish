@@ -1,6 +1,7 @@
 """Telling you what happened: email when it's set up, and a macOS notification."""
 import logging
 import smtplib
+import ssl
 import subprocess
 import sys
 from datetime import datetime
@@ -16,6 +17,38 @@ SIGNATURE = "\n—autopublish\n"
 # A failure that repeats every 30 minutes is emailed at most once a day.
 ERROR_EMAIL_EVERY_HOURS = 24
 
+# Without a timeout, a server that never answers would hang the job for good:
+# launchd doesn't start a second run while one is still going.
+TIMEOUT_SECONDS = 60
+
+
+def _smtp(cfg):
+    """A logged-in SMTP connection. Port 465 is TLS from the start; the others upgrade."""
+    e = cfg["email"]
+    host, port = e["smtp_host"], int(e["smtp_port"])
+    context = ssl.create_default_context()
+    if port == 465:
+        server = smtplib.SMTP_SSL(host, port, timeout=TIMEOUT_SECONDS, context=context)
+    else:
+        server = smtplib.SMTP(host, port, timeout=TIMEOUT_SECONDS)
+    try:
+        if port != 465:
+            server.starttls(context=context)
+        server.login(e["from_address"], e["password"])
+    except Exception:
+        server.close()
+        raise
+    return server
+
+
+def smtp_login_error(cfg):
+    """None if email can be sent, else the error as text."""
+    try:
+        with _smtp(cfg):
+            return None
+    except Exception as exc:
+        return str(exc) or exc.__class__.__name__
+
 
 def _send_email(cfg, to_address, subject, body):
     """Send a plain-text email. Returns its Message-ID, or None if it failed
@@ -30,9 +63,7 @@ def _send_email(cfg, to_address, subject, body):
     msg["Date"] = formatdate(localtime=True)
     msg["Message-ID"] = make_msgid(domain=e["from_address"].split("@")[-1])
     try:
-        with smtplib.SMTP(e["smtp_host"], int(e["smtp_port"])) as server:
-            server.starttls()
-            server.login(e["from_address"], e["password"])
+        with _smtp(cfg) as server:
             server.send_message(msg)
         log.info("Emailed %s: %s", to_address, subject)
         return msg["Message-ID"]
@@ -48,8 +79,7 @@ def _to_writer(cfg, subject, body):
 def macos_notification(title, body):
     if sys.platform != "darwin":
         return
-    title = title.replace('"', '\\"')
-    body = body.replace('"', '\\"')
+    title, body = (s.replace("\\", "\\\\").replace('"', '\\"') for s in (title, body))
     try:
         subprocess.run(["osascript", "-e", f'display notification "{body}" with title "{title}"'],
                        check=True, timeout=5, capture_output=True)
@@ -70,7 +100,7 @@ The copy-edit fixed:
 {lines}
 
 These fixes are on the site but not in your .txt file. If you edit the file
-later, the site goes back to your wording, so copy over any fix you want to keep.
+later (or run rebuild), the site goes back to your wording, so copy over any fix you want to keep.
 """
 
 

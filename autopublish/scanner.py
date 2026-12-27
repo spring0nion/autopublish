@@ -1,9 +1,12 @@
 """Finding drafts: which .txt files could go out next, and in what order."""
-import re
+import logging
 import time
 from pathlib import Path
 
 from autopublish import fsutil, state, tags
+from autopublish.editor import split_title
+
+log = logging.getLogger(__name__)
 
 
 def scan_drafts(cfg, current_state, pool="tagged"):
@@ -32,34 +35,47 @@ def scan_drafts(cfg, current_state, pool="tagged"):
         if state.is_published(current_state, filename) or filename in nopublish:
             continue
         try:
-            text = txt_file.read_text(encoding="utf-8")
-        except Exception:
+            text = fsutil.read_draft(txt_file)
+        except Exception as e:
+            log.warning("Can't read %s, skipping it (is it saved as UTF-8 plain text?): %s", filename, e)
             continue
         if tags.has_nopublish_tag(text):
             continue
         if pool == "tagged" and not tags.has_publish_tag(text):
             continue
 
-        word_count = len(text.split())
-        if word_count < min_words:
+        if len(text.split()) < min_words:
             continue
 
-        date_match = re.search(r"#date[:\s]+(\d{4}-\d{2}-\d{2})", text, re.IGNORECASE)
-        stat = txt_file.stat()
-        candidates.append({
-            "path": str(txt_file),
-            "filename": filename,
-            "text": text,
-            "word_count": word_count,
-            "modified": stat.st_mtime,
-            "size": stat.st_size,
-            "priority": tags.has_priority_tag(text),
-            "date_override": date_match.group(1) if date_match else None,
-            "veto_count": state.veto_count(current_state, filename),
-        })
+        if not has_body(text):
+            continue
+
+        candidates.append(candidate(txt_file, text, current_state))
 
     candidates.sort(key=publish_order)
     return candidates
+
+
+def candidate(txt_file, text, current_state):
+    """What the rest of the code needs to know about one draft."""
+    filename = state.normalize_filename(txt_file.name)
+    stat = txt_file.stat()
+    return {
+        "path": str(txt_file),
+        "filename": filename,
+        "text": text,
+        "word_count": len(text.split()),
+        "modified": stat.st_mtime,
+        "size": stat.st_size,
+        "priority": tags.has_priority_tag(text),
+        "date_override": tags.date_tag(text),
+        "veto_count": state.veto_count(current_state, filename),
+    }
+
+
+def has_body(text):
+    """False for a draft that's only tags and a title: nothing to publish yet."""
+    return bool(split_title(text)[1].strip())
 
 
 def page_sources(cfg):

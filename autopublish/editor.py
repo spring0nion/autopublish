@@ -32,17 +32,16 @@ def _title_from_filename(filename):
     return Path(filename).stem.strip()
 
 
-def _title_from_text(text):
-    """Title from a leading # heading, without tags. Returns (title, rest) or (None, text)."""
-    lines = text.lstrip().splitlines()
-    if not lines or not lines[0].startswith("#"):
+def split_title(text):
+    """(title, body), both without control tags. The title is a leading `# `
+    heading, or None. Tags go first, so `#publish` on the first line, above
+    the heading, isn't taken for a title."""
+    text = tags.strip_control_tags(text)
+    first, _, rest = text.lstrip().partition("\n")
+    if not first.startswith("#"):
         return None, text
-    heading = lines[0].lstrip("#").strip()
-    heading = re.sub(r"#date[:\s]+\d{4}-\d{2}-\d{2}", "", heading, flags=re.IGNORECASE)
-    heading = re.sub(r"#\w+", "", heading)
-    title = heading.strip()
-    remaining = "\n".join(lines[1:]).lstrip()
-    return (title or None), remaining
+    title = re.sub(r"#\w+", "", first.lstrip("#").strip()).strip()
+    return (title or None), rest.strip("\n")
 
 
 def prepare(candidate):
@@ -51,8 +50,7 @@ def prepare(candidate):
         post_date = candidate["date_override"]
     else:
         post_date = datetime.fromtimestamp(candidate["modified"]).strftime("%Y-%m-%d")
-    h1_title, body_text = _title_from_text(candidate["text"])
-    body_text = tags.strip_control_tags(body_text)
+    h1_title, body_text = split_title(candidate["text"])
     title = h1_title or _title_from_filename(candidate["filename"])
     slug = _slugify(title)
     return {
@@ -63,6 +61,18 @@ def prepare(candidate):
         "changes": [],
         "editorial_note": "",
     }
+
+
+def _edit_problem(original, result):
+    """Why a copy-edit can't be used, or None. Fixing typos hardly changes the
+    number of words; if it changed a lot, text was cut off or rewritten."""
+    text = result.get("edited_text") if isinstance(result, dict) else None
+    if not isinstance(text, str) or not text.strip():
+        return "Claude's reply had no edited text in it"
+    before, after = len(original.split()), len(text.split())
+    if abs(after - before) > max(5, before * 0.05):
+        return f"Claude changed more than typos ({before} words became {after}), so its version wasn't used"
+    return None
 
 
 def edit(candidate, cfg, dry_run=False):
@@ -83,8 +93,9 @@ def edit(candidate, cfg, dry_run=False):
     )
     try:
         result = call_claude(prompt, cfg)
-        if not isinstance(result, dict) or "edited_text" not in result:
-            raise ClaudeUnavailable("Claude's reply had no edited text in it")
+        problem = _edit_problem(post["edited_text"], result)
+        if problem:
+            raise ClaudeUnavailable(problem)
     except ClaudeUnavailable as e:
         log.warning("Copy-edit failed (%s), publishing the text as written", e.reason)
         post["editorial_note"] = "No copy-edit this time; it went out as you wrote it."
@@ -92,6 +103,7 @@ def edit(candidate, cfg, dry_run=False):
         return post
 
     post["edited_text"] = result["edited_text"]
-    post["changes"] = result.get("changes", [])
-    post["editorial_note"] = result.get("editorial_note", "")
+    changes = result.get("changes")
+    post["changes"] = [c for c in changes if isinstance(c, dict)] if isinstance(changes, list) else []
+    post["editorial_note"] = str(result.get("editorial_note") or "")
     return post

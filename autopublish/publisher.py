@@ -1,11 +1,13 @@
 """Building pages into site_path and uploading them.
 
-Uploading is optional: without `sftp.host` in config.yaml everything is built
-in site_path and nothing leaves your computer, which suits hosts that deploy
-from a folder (or a first try-out).
+Two ways online, both optional: SFTP (`sftp.host`), or a command run in
+site_path after each build (`deploy_command`, e.g. a git push). With neither,
+everything is built in site_path and nothing leaves your computer.
 """
+import hashlib
 import logging
-import re
+import shutil
+import subprocess
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
@@ -13,6 +15,7 @@ from typing import Optional
 from autopublish import builder, config, fsutil, notifier, scanner, tags
 from autopublish import state as state_module
 from autopublish.converter import text_to_html
+from autopublish.editor import split_title
 
 log = logging.getLogger(__name__)
 
@@ -35,7 +38,7 @@ def find_source(drafts_path: Path, source_name: str, exclude_dirs=None) -> Optio
         if not p.is_file() or scanner.is_excluded(p, drafts_path, exclude_dirs or []):
             return False
         try:
-            return not tags.has_nopublish_tag(p.read_text(encoding="utf-8"))
+            return not tags.has_nopublish_tag(fsutil.read_draft(p))
         except Exception:
             return False
 
@@ -63,30 +66,72 @@ def _find(cfg, name):
 # Uploading
 # ---------------------------------------------------------------------------
 
+KNOWN_HOSTS_PATH = config.ROOT / "known_hosts"
+TIMEOUT_SECONDS = 60
+DEPLOY_TIMEOUT_SECONDS = 600
+
+
 def _sftp_connect(cfg):
+    """(client, sftp), both to be closed. The server's key is remembered in
+    known_hosts the first time; if it's ever different, nothing is sent."""
     import paramiko
     s = cfg["sftp"]
-    transport = paramiko.Transport((s["host"], int(s.get("port", 22))))
-    pkey = None
-    if s.get("key_file"):
-        pkey = paramiko.PKey.from_path(str(Path(s["key_file"]).expanduser())) \
-            if hasattr(paramiko.PKey, "from_path") \
-            else paramiko.RSAKey.from_private_key_file(str(Path(s["key_file"]).expanduser()))
-    transport.connect(username=s["username"], password=s.get("password") or None, pkey=pkey)
-    return transport, paramiko.SFTPClient.from_transport(transport)
+    client = paramiko.SSHClient()
+    KNOWN_HOSTS_PATH.touch()
+    client.load_host_keys(str(KNOWN_HOSTS_PATH))
+    client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+    try:
+        client.connect(
+            s["host"], port=int(s.get("port") or 22), username=s.get("username") or None,
+            password=s.get("password") or None,
+            key_filename=str(Path(s["key_file"]).expanduser()) if s.get("key_file") else None,
+            allow_agent=False, look_for_keys=False,
+            timeout=TIMEOUT_SECONDS, banner_timeout=TIMEOUT_SECONDS, auth_timeout=TIMEOUT_SECONDS)
+        sftp = client.open_sftp()
+        sftp.get_channel().settimeout(TIMEOUT_SECONDS)
+    except paramiko.BadHostKeyException:
+        client.close()
+        raise RuntimeError(
+            f"{s['host']} identifies itself differently than before, so nothing was sent. If your host "
+            f"moved or changed its server (ask them if unsure), delete {KNOWN_HOSTS_PATH} and run it again.")
+    except Exception:
+        client.close()
+        raise
+    return client, sftp
+
+
+def _deploy(cfg):
+    """Run deploy_command in site_path. Raises if it fails, so the caller
+    records nothing and the next run tries again, as with a failed upload."""
+    try:
+        r = subprocess.run(cfg["deploy_command"], shell=True, cwd=cfg["site_path"], text=True,
+                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           timeout=DEPLOY_TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"deploy_command was still running after {DEPLOY_TIMEOUT_SECONDS // 60} minutes")
+    if r.returncode != 0:
+        raise RuntimeError(f"deploy_command failed (exit code {r.returncode}):\n{r.stdout.strip()[-1000:]}")
+    log.info("deploy_command done")
 
 
 def _remote(cfg, rel):
-    return f"{cfg['sftp'].get('remote_root', '/')}/{rel}".replace("//", "/")
+    return f"{cfg['sftp'].get('remote_root') or '/'}/{rel}".replace("//", "/")
 
 
 def upload(cfg, relative_paths):
-    """Upload files (relative to site_path). Does nothing without sftp.host."""
+    """Put files (relative to site_path) online: over SFTP, then deploy_command,
+    whichever are set up."""
     if not relative_paths:
         return
-    if not config.upload_on(cfg):
+    if config.upload_on(cfg):
+        _sftp_upload(cfg, relative_paths)
+    if cfg["deploy_command"]:
+        _deploy(cfg)
+    if not config.goes_online(cfg):
         log.info("Built %d files in %s (no upload set up)", len(relative_paths), cfg["site_path"])
-        return
+
+
+def _sftp_upload(cfg, relative_paths):
     site_path = Path(cfg["site_path"])
     transport, sftp = _sftp_connect(cfg)
     try:
@@ -104,6 +149,19 @@ def upload(cfg, relative_paths):
             sftp.put(str(site_path / rel), _remote(cfg, rel))
             log.info("Uploaded %s", rel)
         sftp.close()
+    finally:
+        transport.close()
+
+
+def check_remote_root(cfg):
+    """Log in and look at remote_root. Raises if either fails. Read-only."""
+    root = cfg["sftp"].get("remote_root") or "/"
+    transport, sftp = _sftp_connect(cfg)
+    try:
+        try:
+            sftp.listdir(root)
+        except FileNotFoundError:
+            raise RuntimeError(f"logged in, but there's no folder {root} there (sftp.remote_root)")
     finally:
         transport.close()
 
@@ -180,7 +238,8 @@ def write_lists(cfg, current_state):
 
 
 def write_post(cfg, title, slug, text, revision_dates):
-    body_html = text_to_html(title, text)
+    """text: the post without its title (editor.split_title)."""
+    body_html = text_to_html(text)
     html = builder.render_post_page(_ctx(cfg), title, slug, slug[:10], body_html, revision_dates)
     (_site(cfg) / "posts" / f"{slug}.html").write_text(html, encoding="utf-8")
     return f"posts/{slug}.html"
@@ -205,6 +264,7 @@ def publish(cfg, current_state, edited):
 
 def deliver(cfg, current_state, source, source_mtime, edited):
     """publish, record in state.json, tell the writer."""
+    edited["date_slug"] = state_module.free_slug(current_state, edited["date_slug"])
     publish(cfg, current_state, edited)
     state_module.record_publish(current_state, source, edited["date_slug"], edited["title"],
                                 source_mtime=source_mtime)
@@ -219,8 +279,6 @@ def deliver(cfg, current_state, source, source_mtime, edited):
 def republish_if_changed(cfg, current_state):
     """Re-publish every live post whose .txt changed since it was last uploaded.
     A #date tag added to the file moves the post to that date."""
-    from autopublish.editor import _title_from_text
-
     drafts_path = Path(cfg["drafts_path"])
     today = datetime.now().strftime("%Y-%m-%d")
     changed = False
@@ -239,23 +297,26 @@ def republish_if_changed(cfg, current_state):
         if mtime <= post["source_mtime"]:
             continue
 
-        text = src.read_text(encoding="utf-8")
+        text = fsutil.read_draft(src)
         log.info("%r changed, re-publishing", post["title"])
-        new_title, _ = _title_from_text(text)
-        if new_title and new_title != post["title"]:
-            post["title"] = new_title
-        m = re.search(r"#date[:\s]+(\d{4}-\d{2}-\d{2})", text, re.IGNORECASE)
-        new_date = m.group(1) if m else post["slug"][:10]
-        text = tags.strip_control_tags(text)
+        new_title, body = split_title(text)
+        title = new_title or post["title"]
+        new_date = tags.date_tag(text) or post["slug"][:10]
 
-        old_slug = post["slug"]
-        new_slug = f"{new_date}-{'-'.join(old_slug.split('-', 3)[3:])}"
-        paths = [write_post(cfg, post["title"], new_slug, text, post.get("edit_history", []) + [today])]
+        # Work on a copy: if the upload fails, post (and state.json) must
+        # still describe what's really on the site.
+        old_slug = new_slug = post["slug"]
+        if new_date != old_slug[:10]:
+            new_slug = state_module.free_slug(current_state, f"{new_date}-{old_slug[11:]}")
+        updated = dict(post, title=title, slug=new_slug)
+        preview = dict(current_state, published=[updated if p is post else p
+                                                 for p in current_state["published"]])
+        paths = [write_post(cfg, title, new_slug, body, post.get("edit_history", []) + [today])]
+        paths += write_lists(cfg, preview)
         if new_slug != old_slug:
             (Path(cfg["site_path"]) / "posts" / f"{old_slug}.html").unlink(missing_ok=True)
-            post["slug"] = new_slug
-        paths += write_lists(cfg, current_state)
         upload(cfg, paths)
+        post["title"], post["slug"] = title, new_slug
 
         state_module.record_revision(current_state, new_slug, today)
         state_module.update_source_mtime(current_state, new_slug, mtime)
@@ -273,11 +334,10 @@ PAGES = {"about": "About", "imprint": "Imprint"}
 
 def write_page(cfg, key, src, live):
     """Render about.html or imprint.html from its .txt. A `# Heading` is the title."""
-    from autopublish.editor import _title_from_text
-    text = src.read_text(encoding="utf-8")
-    title, _ = _title_from_text(text)
+    text = fsutil.read_draft(src)
+    title, body = split_title(text)
     title = title or PAGES[key]
-    body_html = text_to_html(title, tags.strip_control_tags(text))
+    body_html = text_to_html(body)
     html = builder.render_page(_ctx(cfg), key, title, body_html, _newest_first(live))
     (_site(cfg) / f"{key}.html").write_text(html, encoding="utf-8")
     return f"{key}.html"
@@ -308,6 +368,41 @@ def publish_pages_if_changed(cfg, current_state):
 
 
 # ---------------------------------------------------------------------------
+# The stylesheet
+# ---------------------------------------------------------------------------
+
+DEFAULT_STYLE = config.ROOT / "assets" / "style.css"
+
+
+def publish_style_if_changed(cfg, current_state):
+    """Upload the site folder's style.css when it changed. A new site starts
+    with a copy of assets/style.css; from then on the copy is yours to edit.
+
+    A site that already had posts before autopublish handled the stylesheet
+    may have a different style.css on the server, put there by hand. There it
+    only starts watching: nothing is uploaded until the file changes.
+    """
+    css = _site(cfg) / "style.css"
+    seen = current_state.get("style")
+    if seen is None and not current_state["published"]:
+        seen = current_state["style"] = ""
+        state_module.save(current_state)
+    if not css.exists():
+        if seen is None:
+            return
+        css.unlink(missing_ok=True)   # a link to a file that's gone
+        shutil.copyfile(DEFAULT_STYLE, css)
+    digest = hashlib.sha256(css.read_bytes()).hexdigest()
+    if digest == seen:
+        return
+    if seen is not None:
+        log.info("style.css is new or changed")
+        upload(cfg, ["style.css"])
+    current_state["style"] = digest
+    state_module.save(current_state)
+
+
+# ---------------------------------------------------------------------------
 # Rebuilding everything
 # ---------------------------------------------------------------------------
 
@@ -326,8 +421,8 @@ def full_rebuild(cfg, current_state):
         if src is None:
             log.warning("Couldn't find %s for %r; left as it is", post["source"], post["title"])
             continue
-        text = tags.strip_control_tags(src.read_text(encoding="utf-8"))
-        paths.append(write_post(cfg, post["title"], post["slug"], text, post.get("edit_history", [])))
+        _, body = split_title(fsutil.read_draft(src))
+        paths.append(write_post(cfg, post["title"], post["slug"], body, post.get("edit_history", [])))
     log.info("Rebuilt %d posts", sum(p.startswith("posts/") for p in paths))
 
     paths += write_lists(cfg, current_state)
@@ -360,12 +455,9 @@ DEFAULT_WITHDRAWN_TEXT = "This piece isn't here any more."
 def withdrawn_body_html(src):
     """withdrawn.txt as body HTML, or a one-line default without it. A
     heading line is dropped (the page's heading is the post's own title)."""
-    from autopublish.editor import _title_from_text
     if src is None:
         return f"<p>{DEFAULT_WITHDRAWN_TEXT}</p>"
-    text = src.read_text(encoding="utf-8")
-    title, _ = _title_from_text(text)
-    return text_to_html(title or "", tags.strip_control_tags(text))
+    return text_to_html(split_title(fsutil.read_draft(src))[1])
 
 
 def write_withdrawn_pages(cfg, current_state, src):

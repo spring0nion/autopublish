@@ -1,0 +1,33 @@
+name: tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, python: "3.9"}   # newer images don't have 3.9
+          - {os: ubuntu-24.04, python: "3.13"}
+          - {os: macos-latest, python: "3.13"}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install -r requirements.txt
+      - run: python -m unittest discover tests
+
+  # The way most people will run it: setup.sh with the Python that Apple ships.
+  mac-system-python:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: PATH="/usr/bin:$PATH" bash setup.sh
+      - run: venv/bin/python --version
+      - run: venv/bin/python -m unittest discover tests
